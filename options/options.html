@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Drop Watcher — Configurações</title>
+  <link rel="stylesheet" href="../ui/theme.css" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="" width="34" height="34" />
+        <div>
+          <div class="brand-name">Drop Watcher</div>
+          <div class="faint small">Configurações</div>
+        </div>
+      </div>
+      <nav id="nav">
+        <a href="#canais" class="active"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Canais</a>
+        <a href="#tempos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Tempos</a>
+        <a href="#player"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M10 8.5l5 2.5-5 2.5z"/></svg>Player e janela</a>
+        <a href="#notificacoes"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Notificações</a>
+        <a href="#aparencia"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Aparência</a>
+        <a href="#backup"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>Backup</a>
+      </nav>
+      <div class="side-status card" id="sideStatus">
+        <span class="pill" id="pill"><span class="dot"></span><span id="pillText">Desligado</span></span>
+        <label class="switch" title="Ligar / desligar">
+          <input type="checkbox" id="toggle" />
+          <span class="track"></span>
+        </label>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- CANAIS -->
+      <section id="canais" class="section">
+        <header>
+          <h1>Canais</h1>
+          <p class="muted">O canal principal é o que tem o drop que você quer. Se ele cair, a extensão passa pela lista de fallback na ordem abaixo e volta ao principal assim que ele estiver ao vivo de novo.</p>
+        </header>
+
+        <div class="card group">
+          <div class="field">
+            <label for="primaryChannel">Canal principal</label>
+            <div class="input-prefix">
+              <span>twitch.tv/</span>
+              <input class="input" id="primaryChannel" placeholder="nome_do_canal" autocomplete="off" spellcheck="false" />
+            </div>
+            <small class="faint">Aceita o nome, <code>@nome</code> ou o link completo.</small>
+          </div>
+          <div class="field">
+            <label for="gameName">Jogo do drop</label>
+            <input class="input narrow" id="gameName" data-text-key="gameName" placeholder="ex.: League of Legends" autocomplete="off" spellcheck="false" />
+            <small class="faint">A live só conta se estiver nessa categoria. Se o streamer trocar de jogo, a extensão trata como offline e vai para o fallback. Deixe vazio para aceitar qualquer jogo.</small>
+          </div>
+        </div>
+
+        <div class="card group">
+          <div class="group-head">
+            <div>
+              <h2>Fallback</h2>
+              <p class="muted small">Arraste para mudar a prioridade.</p>
+            </div>
+            <span class="count" id="fallbackCount">0</span>
+          </div>
+          <form class="add-row" id="fallbackForm">
+            <input class="input" id="fallbackInput" placeholder="Adicionar canal (Enter)" autocomplete="off" spellcheck="false" />
+            <button class="btn btn-primary" type="submit">Adicionar</button>
+          </form>
+          <ol class="chips" id="fallbackList"></ol>
+          <div class="empty faint small" id="fallbackEmpty">Nenhum canal de reserva. Sem fallback, a extensão espera o principal voltar.</div>
+        </div>
+      </section>
+
+      <!-- TEMPOS -->
+      <section id="tempos" class="section">
+        <header>
+          <h1>Tempos</h1>
+          <p class="muted">Com que frequência a extensão verifica as coisas.</p>
+        </header>
+        <div class="card group">
+          <div class="range-field">
+            <div class="range-top"><label for="claimIntervalMin">Verificar inventário e resgatar</label><output data-for="claimIntervalMin"></output></div>
+            <input type="range" id="claimIntervalMin" data-key="claimIntervalMin" min="1" max="60" step="1" />
+          </div>
+          <div class="range-field">
+            <div class="range-top"><label for="liveCheckIntervalMin">Checar se a stream está ao vivo</label><output data-for="liveCheckIntervalMin"></output></div>
+            <input type="range" id="liveCheckIntervalMin" data-key="liveCheckIntervalMin" min="0.5" max="15" step="0.5" />
+          </div>
+          <div class="range-field">
+            <div class="range-top"><label for="primaryCheckIntervalMin">Tentar voltar ao canal principal</label><output data-for="primaryCheckIntervalMin"></output></div>
+            <input type="range" id="primaryCheckIntervalMin" data-key="primaryCheckIntervalMin" min="1" max="60" step="1" />
+          </div>
+          <div class="range-field">
+            <div class="range-top"><label for="offlineStrikes">Checagens offline antes de trocar</label><output data-for="offlineStrikes" data-unit="x"></output></div>
+            <input type="range" id="offlineStrikes" data-key="offlineStrikes" min="1" max="5" step="1" />
+            <small class="faint">Evita trocar de canal por uma queda momentânea.</small>
+          </div>
+        </div>
+      </section>
+
+      <!-- PLAYER -->
+      <section id="player" class="section">
+        <header>
+          <h1>Player e janela</h1>
+          <p class="muted">A stream roda numa janela separada. Suas outras abas da Twitch não são afetadas.</p>
+        </header>
+        <div class="card group">
+          <div class="field">
+            <label>Qualidade do vídeo</label>
+            <div class="segmented" data-key="quality">
+              <button type="button" data-value="160p30">160p</button>
+              <button type="button" data-value="360p30">360p</button>
+              <button type="button" data-value="480p30">480p</button>
+              <button type="button" data-value="auto">Auto</button>
+            </div>
+            <small class="faint">O drop conta igual em qualquer qualidade; 160p economiza banda e CPU.</small>
+          </div>
+          <div class="field">
+            <label>Tamanho da janela</label>
+            <div class="segmented" data-key="windowSize">
+              <button type="button" data-value="small">Pequena</button>
+              <button type="button" data-value="medium">Média</button>
+              <button type="button" data-value="large">Grande</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Estado inicial da janela</label>
+            <div class="segmented" data-key="windowState">
+              <button type="button" data-value="normal">Normal</button>
+              <button type="button" data-value="minimized">Minimizada</button>
+            </div>
+            <small class="warn-text" id="minimizedWarn" hidden>Atenção: em alguns sistemas o Chrome pausa vídeos de janelas minimizadas. Se o drop não avançar, use "Normal" e deixe a janela atrás das outras.</small>
+          </div>
+        </div>
+        <div class="card group toggles">
+          <label class="toggle-row"><span><b>Silenciar a stream</b><small class="muted">Muta a aba e o player.</small></span><span class="switch"><input type="checkbox" data-key="muted" /><span class="track"></span></span></label>
+          <label class="toggle-row"><span><b>Clicar em avisos do player</b><small class="muted">Conteúdo adulto, "Começar a assistir" e play quando pausar.</small></span><span class="switch"><input type="checkbox" data-key="autoClickOverlays" /><span class="track"></span></span></label>
+          <label class="toggle-row"><span><b>Retomar ao abrir o Chrome</b><small class="muted">Se estava ligada quando o Chrome fechou.</small></span><span class="switch"><input type="checkbox" data-key="autoResume" /><span class="track"></span></span></label>
+        </div>
+      </section>
+
+      <!-- NOTIFICAÇÕES -->
+      <section id="notificacoes" class="section">
+        <header>
+          <h1>Notificações</h1>
+          <p class="muted">Avisos do sistema enviados pelo Chrome.</p>
+        </header>
+        <div class="card group toggles">
+          <label class="toggle-row"><span><b>Drop resgatado</b><small class="muted">Quando um item for resgatado no inventário.</small></span><span class="switch"><input type="checkbox" data-key="notifyClaim" /><span class="track"></span></span></label>
+          <label class="toggle-row"><span><b>Troca de canal</b><small class="muted">Ao ir para o fallback ou voltar ao principal.</small></span><span class="switch"><input type="checkbox" data-key="notifySwitch" /><span class="track"></span></span></label>
+          <label class="toggle-row"><span><b>Todos offline</b><small class="muted">Quando nenhum canal da lista estiver ao vivo.</small></span><span class="switch"><input type="checkbox" data-key="notifyAllOffline" /><span class="track"></span></span></label>
+          <label class="toggle-row"><span><b>Drop quase pronto</b><small class="muted">Avisa quando faltar pouco para completar um drop.</small></span><span class="switch"><input type="checkbox" data-key="notifyNearEnd" /><span class="track"></span></span></label>
+          <div class="range-field inset">
+            <div class="range-top"><label for="nearEndMinutes">Avisar quando faltar</label><output data-for="nearEndMinutes"></output></div>
+            <input type="range" id="nearEndMinutes" data-key="nearEndMinutes" min="1" max="60" step="1" />
+          </div>
+          <label class="toggle-row"><span><b>Erros</b><small class="muted">Por exemplo, quando você não estiver logado.</small></span><span class="switch"><input type="checkbox" data-key="notifyErrors" /><span class="track"></span></span></label>
+        </div>
+      </section>
+
+      <!-- APARÊNCIA -->
+      <section id="aparencia" class="section">
+        <header>
+          <h1>Aparência</h1>
+        </header>
+        <div class="card group">
+          <div class="field">
+            <label>Tema</label>
+            <div class="segmented" data-key="theme">
+              <button type="button" data-value="system">Sistema</button>
+              <button type="button" data-value="dark">Escuro</button>
+              <button type="button" data-value="light">Claro</button>
+            </div>
+          </div>
+        </div>
+        <div class="card group toggles">
+          <label class="toggle-row"><span><b>Progresso no ícone</b><small class="muted">Mostra no ícone da extensão o % do drop mais perto de completar.</small></span><span class="switch"><input type="checkbox" data-key="badgeProgress" /><span class="track"></span></span></label>
+        </div>
+      </section>
+
+      <!-- BACKUP -->
+      <section id="backup" class="section">
+        <header>
+          <h1>Backup</h1>
+          <p class="muted">As configurações já sincronizam com sua conta do Chrome. Use isto para copiar entre perfis.</p>
+        </header>
+        <div class="card group backup-row">
+          <button class="btn" id="exportBtn" type="button">Exportar JSON</button>
+          <label class="btn" for="importFile">Importar JSON</label>
+          <input type="file" id="importFile" accept="application/json,.json" hidden />
+          <span class="spacer"></span>
+          <button class="btn btn-danger" id="resetBtn" type="button">Restaurar padrões</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
