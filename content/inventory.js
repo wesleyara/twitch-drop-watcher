@@ -7,6 +7,8 @@
     loggedIn: '[data-a-target="user-menu-toggle"]',
     loginButton: '[data-a-target="login-button"]',
     progress: '[role="progressbar"]',
+    campaignLink: 'a[href*="/drops/campaigns"]',
+    categoryLink: 'a[href*="/directory/category/"]',
   };
   const LOAD_TIMEOUT_MS = 30_000;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,16 +61,44 @@
     return null;
   }
 
+  /**
+   * Bloco da campanha que contém o elemento: o menor ancestral com o link da campanha.
+   * Dele saem o nome da campanha e o jogo (link "canal participante" → /directory/category/<slug>).
+   */
+  function campaignNear(el) {
+    let node = el.parentElement;
+    for (let i = 0; i < 14 && node; i++, node = node.parentElement) {
+      const links = node.querySelectorAll(SEL.campaignLink);
+      if (!links.length) continue;
+      // vários links = subimos demais (várias campanhas juntas); fica sem campanha
+      if (links.length > 1 && new Set([...links].map((a) => a.textContent.trim())).size > 1) break;
+      const cat = node.querySelector(SEL.categoryLink);
+      const slug = cat?.getAttribute('href').match(/\/directory\/category\/([^/?#]+)/)?.[1] || '';
+      return { campaign: links[0].textContent.trim(), gameSlug: decodeURIComponent(slug) };
+    }
+    return { campaign: '', gameSlug: '' };
+  }
+
+  /** Identidade de cada drop: campanha + nome, com sufixo se repetir (mesmo nome na mesma campanha). */
+  function withKeys(items) {
+    const seen = {};
+    return items.map((it) => {
+      const base = `${it.campaign}|${it.name}`;
+      seen[base] = (seen[base] || 0) + 1;
+      return { ...it, key: seen[base] > 1 ? `${base}#${seen[base]}` : base };
+    });
+  }
+
   function readProgress() {
-    return [...document.querySelectorAll(SEL.progress)]
+    const items = [...document.querySelectorAll(SEL.progress)]
       .map((bar) => {
         const now = Number(bar.getAttribute('aria-valuenow'));
         const max = Number(bar.getAttribute('aria-valuemax') || 100);
         if (!Number.isFinite(now) || !max) return null;
-        return { name: nameNear(bar), percent: Math.round((now / max) * 100), totalMin: totalMinutesNear(bar) };
+        return { name: nameNear(bar), ...campaignNear(bar), percent: Math.round((now / max) * 100), totalMin: totalMinutesNear(bar) };
       })
-      .filter(Boolean)
-      .slice(0, 12);
+      .filter(Boolean);
+    return withKeys(items).slice(0, 30);
   }
 
   // O menu do usuário existe mesmo deslogado; o botão "Entrar" só aparece deslogado.
@@ -95,18 +125,19 @@
     const loggedIn = isLoggedIn();
     const claimed = [];
     if (loggedIn) {
+      // a lista é relida a cada clique: a Twitch re-renderiza os cards depois de cada resgate
       const clicked = new WeakSet();
-      for (let round = 0; round < 15; round++) {
+      for (let round = 0; round < 40; round++) {
         const btn = claimButtons().find((b) => !clicked.has(b));
-        if (btn) clicked.add(btn);
         if (!btn) break;
-        claimed.push(nameNear(btn));
+        clicked.add(btn);
+        claimed.push({ name: nameNear(btn), ...campaignNear(btn) });
         btn.click();
         await sleep(2500);
       }
     }
     if (claimed.length) await sleep(1500);
-    chrome.runtime.sendMessage({ type: 'inventoryResult', loggedIn, claimed, progress: readProgress() }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'inventoryResult', loggedIn, claimed: withKeys(claimed), progress: readProgress() }).catch(() => {});
   }
 
   chrome.runtime

@@ -62,7 +62,10 @@ async function updateBadge(state) {
   let shown = state.status === 'watching' ? 'ON' : text;
   if (state.enabled && ['watching', 'fallback'].includes(state.status) && state.progress?.length) {
     const s = await getSettings();
-    if (s.badgeProgress) shown = `${Math.max(...state.progress.map((p) => p.percent))}%`;
+    // maior % entre os drops que avançam nesta live; se nenhum avança, entre todos
+    const active = state.progress.filter((p) => !p.ready && !p.otherGame);
+    const pool = active.length ? active : state.progress;
+    if (s.badgeProgress) shown = `${Math.max(...pool.map((p) => p.percent))}%`;
   }
   chrome.action.setBadgeText({ text: state.enabled ? shown : '' }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
@@ -478,80 +481,100 @@ async function runClaim() {
   }
 
   const fresh = await getState();
+  // resultados antigos mandavam só o nome (string)
+  const claimed = (result.claimed || []).map((c) => (typeof c === 'string' ? { name: c } : c));
   const claimedLog = [
-    ...result.claimed.map((name) => ({ name, at: now, channel: fresh.currentChannel })),
+    ...claimed.map((c) => ({ name: c.name, campaign: c.campaign || '', at: now, channel: fresh.currentChannel })),
     ...fresh.claimedLog,
   ].slice(0, MAX_LOG);
-  const { progress, progressHistory } = enrichProgress(result.progress || [], fresh.progressHistory, now, fresh.watchingSince);
+  const s = await getSettings();
+  const refGame = s.gameName || fresh.currentGame || '';
+  const { progress, progressHistory } = enrichProgress(result.progress || [], fresh.progressHistory, now, fresh.watchingSince, refGame);
   const patch = { busy: '', lastClaimAt: now, progress, progressHistory, progressAt: now, claimedLog };
   if (fresh.status === 'error') Object.assign(patch, { status: fresh.onFallback ? 'fallback' : 'watching', statusText: '' });
   await setState(patch);
   await afterProgress(progress, now);
 
-  if (result.claimed.length) {
-    const names = result.claimed.join(', ');
-    await notify('claim', result.claimed.length > 1 ? `${result.claimed.length} drops resgatados!` : 'Drop resgatado!', names);
+  if (claimed.length) {
+    await notify('claim', claimed.length > 1 ? `${claimed.length} drops resgatados!` : 'Drop resgatado!', claimed.map(dropLabel).join('\n'));
   }
 }
 
 /* ---------------- progresso dos drops ---------------- */
 
-/**
- * Calcula minutos restantes e horário previsto de cada drop em andamento.
- * Usa a duração total lida no card; se não houver, estima pela velocidade
- * de avanço do % entre leituras do inventário.
- */
-function enrichProgress(items, prevHistory = {}, now, watchingSince) {
-  const progressHistory = {};
-  // drops em 100% continuam na lista como "Pronto para resgatar" até sumirem do inventário
-  const ready = items.filter((p) => p.percent >= 100).map((p) => ({ ...p, ready: true, remainingMin: 0, estimated: false, eta: null }));
-  const progress = items
-    .filter((p) => p.percent < 100)
-    .map((p) => {
-      const prev = prevHistory[p.name];
-      // reinicia a amostra se o % voltou ou se a sessão de assistir recomeçou (troca de canal, pausa)
-      const valid = prev && p.percent >= prev.p0 && (!watchingSince || prev.t0 >= watchingSince);
-      const h = valid ? prev : { p0: p.percent, t0: now };
-      progressHistory[p.name] = h;
+const dropKey = (p) => p.key || `${p.campaign || ''}|${p.name}`;
+const dropLabel = (p) => (p.campaign ? `${p.name} (${p.campaign})` : p.name);
 
-      let remainingMin = null;
-      let estimated = false;
-      if (p.totalMin) {
-        remainingMin = (p.totalMin * (100 - p.percent)) / 100;
-      } else if (p.percent > h.p0 && now > h.t0) {
-        const ratePerMin = (p.percent - h.p0) / ((now - h.t0) / 60_000);
-        remainingMin = (100 - p.percent) / ratePerMin;
-        estimated = true;
-      }
-      return {
-        ...p,
-        remainingMin: remainingMin == null ? null : Math.max(0, Math.round(remainingMin)),
-        estimated,
-        eta: remainingMin == null ? null : now + remainingMin * 60_000,
-      };
-    })
-    .sort((a, b) => (a.remainingMin ?? Infinity) - (b.remainingMin ?? Infinity) || b.percent - a.percent);
-  return { progress: [...ready, ...progress], progressHistory };
+/**
+ * Calcula minutos restantes e horário previsto de cada drop do inventário.
+ * Vários drops (de campanhas e jogos diferentes) podem avançar ao mesmo tempo; cada um
+ * é identificado por campanha + nome. Usa a duração total lida no card; sem ela, estima
+ * pela velocidade de avanço do % entre leituras. Drops de outro jogo que não o da live
+ * atual são marcados `otherGame`: aparecem, mas não avançam aqui e não contam para ETA.
+ */
+function enrichProgress(items, prevHistory = {}, now, watchingSince, refGame = '') {
+  const progressHistory = {};
+  const out = items.map((p) => {
+    const key = dropKey(p);
+    const otherGame = Boolean(refGame && p.gameSlug && !gameMatches(refGame, '', p.gameSlug));
+    // em 100%: "Pronto para resgatar" até sumir do inventário
+    if (p.percent >= 100) return { ...p, key, otherGame, ready: true, remainingMin: 0, estimated: false, eta: null };
+
+    const prev = prevHistory[key];
+    // reinicia a amostra se o % voltou ou se a sessão de assistir recomeçou (troca de canal, pausa)
+    const valid = prev && p.percent >= prev.p0 && (!watchingSince || prev.t0 >= watchingSince);
+    const h = valid ? prev : { p0: p.percent, t0: now };
+    progressHistory[key] = h;
+
+    let remainingMin = null;
+    let estimated = false;
+    if (p.totalMin) {
+      remainingMin = (p.totalMin * (100 - p.percent)) / 100;
+    } else if (p.percent > h.p0 && now > h.t0) {
+      const ratePerMin = (p.percent - h.p0) / ((now - h.t0) / 60_000);
+      remainingMin = (100 - p.percent) / ratePerMin;
+      estimated = true;
+    }
+    return {
+      ...p,
+      key,
+      otherGame,
+      remainingMin: remainingMin == null ? null : Math.max(0, Math.round(remainingMin)),
+      estimated,
+      eta: remainingMin == null || otherGame ? null : now + remainingMin * 60_000,
+    };
+  });
+  // ordem: prontos, depois os que avançam (menos tempo primeiro), depois os de outro jogo
+  const rank = (p) => (p.ready ? 0 : p.otherGame ? 2 : 1);
+  out.sort((a, b) => rank(a) - rank(b) || (a.remainingMin ?? Infinity) - (b.remainingMin ?? Infinity) || b.percent - a.percent);
+  return { progress: out, progressHistory };
 }
 
 async function afterProgress(progress, now) {
   const s = await getSettings();
   const st = await getState();
 
-  // aviso de "quase pronto", uma vez por drop
+  // aviso de "quase pronto", uma vez por drop (só dos que avançam nesta live)
   const nearNotified = {};
+  const near = [];
   for (const p of progress) {
-    const already = st.nearNotified?.[p.name];
-    if (already) nearNotified[p.name] = already;
-    if (!already && !p.ready && p.remainingMin != null && p.remainingMin <= s.nearEndMinutes) {
-      nearNotified[p.name] = now;
-      await notify('near', 'Drop quase pronto', `${p.name}: faltam ~${Math.max(1, p.remainingMin)} min (${p.percent}%).`);
+    const already = st.nearNotified?.[p.key];
+    if (already) nearNotified[p.key] = already;
+    if (!already && !p.ready && !p.otherGame && p.remainingMin != null && p.remainingMin <= s.nearEndMinutes) {
+      nearNotified[p.key] = now;
+      near.push(p);
     }
   }
   await setState({ nearNotified });
+  if (near.length === 1) {
+    const p = near[0];
+    await notify('near', 'Drop quase pronto', `${dropLabel(p)}: faltam ~${Math.max(1, p.remainingMin)} min (${p.percent}%).`);
+  } else if (near.length > 1) {
+    await notify('near', `${near.length} drops quase prontos`, near.map((p) => `${p.name}: ~${Math.max(1, p.remainingMin)} min`).join('\n'));
+  }
 
-  // agenda um resgate extra logo após o drop mais próximo completar
-  const next = progress.find((p) => p.eta);
+  // agenda um resgate extra logo após o próximo drop completar
+  const next = progress.filter((p) => p.eta).sort((a, b) => a.eta - b.eta)[0];
   if (next) {
     const when = next.eta + 60_000;
     const regular = await chrome.alarms.get(ALARM.claim);

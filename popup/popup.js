@@ -90,9 +90,14 @@ function render() {
   $('progressCard').hidden = progress.length === 0;
   $('progressList').replaceChildren(
     ...progress.map((p, i) => {
-      const li = el('li', `drop${i === 0 && p.remainingMin != null ? ' next' : ''}`);
+      const next = !p.ready && !p.otherGame && p.remainingMin != null && progress.findIndex((x) => !x.ready && !x.otherGame && x.remainingMin != null) === i;
+      const li = el('li', `drop${next ? ' next' : ''}${p.ready ? ' ready' : ''}${p.otherGame ? ' other' : ''}`);
       const top = el('div', 'drop-top');
-      top.append(el('span', 'li-name', p.name), el('span', 'drop-pct', `${p.percent}%`));
+      const title = el('div', 'drop-title');
+      title.append(el('span', 'li-name', p.name));
+      const sub = [p.campaign, p.otherGame && p.gameSlug ? p.gameSlug.replace(/-/g, ' ') : ''].filter(Boolean).join(' · ');
+      if (sub) title.append(el('span', 'drop-sub', sub));
+      top.append(title, el('span', 'drop-pct', `${p.percent}%`));
       const bar = el('div', 'bar');
       const fill = el('span');
       fill.style.width = `${Math.min(100, Math.max(0, p.percent))}%`;
@@ -117,7 +122,8 @@ function render() {
       const row = el('div', 'li-row');
       row.append(el('span', 'li-name', c.name), el('span', 'li-meta', fmtWhen(c.at)));
       body.append(row);
-      if (c.channel) body.append(el('div', 'li-meta', c.channel));
+      const sub = [c.campaign, c.channel].filter(Boolean).join(' · ');
+      if (sub) body.append(el('div', 'li-meta', sub));
       li.append(icon, body);
       return li;
     }),
@@ -136,6 +142,15 @@ function tick() {
   document.querySelectorAll('.drop-meta').forEach((meta) => {
     const p = progress[Number(meta.dataset.index)];
     if (!p) return;
+    if (p.ready) {
+      meta.replaceChildren(el('span', 'ok-text', 'Pronto para resgatar'), el('span', 'faint', 'no próximo resgate'));
+      return;
+    }
+    if (p.otherGame) {
+      const left = p.remainingMin != null ? `faltam ${fmtLeft(p.remainingMin * 60_000)}` : '';
+      meta.replaceChildren(el('span', 'faint', 'Outro jogo: não avança nesta live'), el('span', 'faint', left));
+      return;
+    }
     if (p.remainingMin == null) {
       meta.replaceChildren(el('span', null, 'Calculando quanto falta…'), el('span', 'faint', 'precisa de mais uma leitura'));
       return;

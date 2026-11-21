@@ -9,7 +9,8 @@ Extensão do Chrome (Manifest V3, JavaScript puro, sem build) que mantém uma st
 - **Janela dedicada** com o canal em 160p e mutado. As suas outras abas da Twitch não são afetadas: as preferências do player valem só durante o carregamento e depois são restauradas.
 - **Canal principal + fallback em ordem.** Se o principal cair, a extensão passa para o primeiro fallback ao vivo e volta ao principal quando ele retornar.
 - **Validação do jogo** (opcional): a live só conta se a categoria bater com o jogo do drop. Se o streamer trocar de jogo, isso conta como offline.
-- **Resgate automático:** abre `twitch.tv/drops/inventory` numa aba temporária, clica em *Resgatar/Claim* e fecha a aba.
+- **Resgate automático:** abre `twitch.tv/drops/inventory` numa aba temporária, clica em todos os botões *Resgate agora/Claim* disponíveis e fecha a aba.
+- **Vários drops ao mesmo tempo:** cada drop é identificado pela campanha + nome, então campanhas simultâneas, do mesmo jogo ou de jogos diferentes, são acompanhadas separadamente. Drops de outro jogo aparecem como "não avança nesta live".
 - **Quanto falta:** mostra o progresso de cada drop no popup, com o horário previsto, o percentual no ícone e uma notificação quando faltar pouco. Um resgate extra é agendado para logo depois do horário previsto.
 - **Avisos do player** (conteúdo adulto, "Começar a assistir", pausa) são clicados automaticamente.
 - **Retoma sozinha** ao abrir o Chrome, se estava ligada.
