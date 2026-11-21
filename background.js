@@ -503,6 +503,8 @@ async function runClaim() {
  */
 function enrichProgress(items, prevHistory = {}, now, watchingSince) {
   const progressHistory = {};
+  // drops em 100% continuam na lista como "Pronto para resgatar" até sumirem do inventário
+  const ready = items.filter((p) => p.percent >= 100).map((p) => ({ ...p, ready: true, remainingMin: 0, estimated: false, eta: null }));
   const progress = items
     .filter((p) => p.percent < 100)
     .map((p) => {
@@ -529,7 +531,7 @@ function enrichProgress(items, prevHistory = {}, now, watchingSince) {
       };
     })
     .sort((a, b) => (a.remainingMin ?? Infinity) - (b.remainingMin ?? Infinity) || b.percent - a.percent);
-  return { progress, progressHistory };
+  return { progress: [...ready, ...progress], progressHistory };
 }
 
 async function afterProgress(progress, now) {
@@ -541,7 +543,7 @@ async function afterProgress(progress, now) {
   for (const p of progress) {
     const already = st.nearNotified?.[p.name];
     if (already) nearNotified[p.name] = already;
-    if (!already && p.remainingMin != null && p.remainingMin <= s.nearEndMinutes) {
+    if (!already && !p.ready && p.remainingMin != null && p.remainingMin <= s.nearEndMinutes) {
       nearNotified[p.name] = now;
       await notify('near', 'Drop quase pronto', `${p.name}: faltam ~${Math.max(1, p.remainingMin)} min (${p.percent}%).`);
     }

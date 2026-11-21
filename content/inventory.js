@@ -1,7 +1,8 @@
 // Content script de twitch.tv/drops/inventory. Só age na aba aberta pela extensão:
 // clica nos botões de resgate e informa o progresso dos drops em andamento.
 (() => {
-  const CLAIM_TEXT = /^(claim|claim now|resgatar|resgatar agora|reivindicar|reclamar|obtener|réclamer|einlösen|abholen)\b/i;
+  // "Resgate agora", "Resgatar", "Claim Now", "Reivindicar", "Obtener", "Réclamer", "Einlösen"…
+  const CLAIM_TEXT = /^(claim|resgat|reivindic|reclam|obten|réclam|einlös|abhol)/i;
   const SEL = {
     loggedIn: '[data-a-target="user-menu-toggle"]',
     loginButton: '[data-a-target="login-button"]',
@@ -15,14 +16,19 @@
       (b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && CLAIM_TEXT.test(b.textContent.trim()),
     );
 
-  /** Sobe na árvore até achar um bloco com nome do drop (alt da imagem ou primeiro texto relevante). */
+  // textos que não são nome de drop: botões, status, progresso e textos alternativos genéricos
+  const NOT_NAME = /%|^(resgatado|claimed|ver |sobre |about )|ícone|icon|imagem|image/i;
+
+  /** Sobe na árvore até achar o nome do drop: primeiro um texto curto, depois o alt da imagem. */
   function nameNear(el) {
     let node = el;
-    for (let i = 0; i < 8 && node; i++, node = node.parentElement) {
-      const img = node.querySelector('img[alt]');
-      if (img?.alt?.trim()) return img.alt.trim();
-      const p = [...node.querySelectorAll('p, h3, h4')].map((x) => x.textContent.trim()).find((t) => t && t.length < 80 && !CLAIM_TEXT.test(t) && !/%/.test(t));
-      if (p && i >= 2) return p;
+    for (let i = 0; i < 9 && node; i++, node = node.parentElement) {
+      const p = [...node.querySelectorAll('p, h3, h4, h5')]
+        .map((x) => x.textContent.trim())
+        .find((t) => t && t.length < 80 && !CLAIM_TEXT.test(t) && !NOT_NAME.test(t));
+      if (p) return p;
+      const alt = [...node.querySelectorAll('img[alt]')].map((x) => x.alt.trim()).find((t) => t && !NOT_NAME.test(t));
+      if (alt) return alt;
     }
     return 'Drop';
   }
@@ -41,7 +47,8 @@
   function totalMinutesNear(bar) {
     let node = bar.parentElement;
     for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
-      const text = node.innerText || '';
+      // textContent: o "27% de 3 horas" fica num texto oculto, fora do innerText
+      const text = node.textContent || '';
       if (text.length > 400) break;
       if (/%/.test(text)) {
         const after = text.slice(text.indexOf('%'));
