@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Drop Watcher</title>
+  <link rel="stylesheet" href="../ui/theme.css" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="../icons/icon48.png" alt="" width="28" height="28" />
+      <div>
+        <div class="brand-name">Drop Watcher</div>
+        <div class="brand-sub faint" id="subtitle">Desligado</div>
+      </div>
+    </div>
+    <label class="switch lg" title="Ligar / desligar">
+      <input type="checkbox" id="toggle" />
+      <span class="track"></span>
+    </label>
+  </header>
+
+  <main>
+    <!-- configuração inicial -->
+    <section class="card setup" id="setup" hidden>
+      <h2>Qual canal você quer assistir?</h2>
+      <p class="muted">Cole o nome ou o link do canal com o drop ativo.</p>
+      <form id="setupForm" class="row">
+        <input class="input" id="setupChannel" placeholder="ex.: gaules ou twitch.tv/gaules" autocomplete="off" />
+        <button class="btn btn-primary" type="submit">Salvar</button>
+      </form>
+    </section>
+
+    <!-- status -->
+    <section class="card status" id="statusCard">
+      <div class="status-head">
+        <div class="avatar" id="avatar">?</div>
+        <div class="who">
+          <div class="channel" id="channel">—</div>
+          <div class="faint small" id="channelRole">canal principal</div>
+          <div class="game small" id="gameLine" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4"/><circle cx="16" cy="11" r="0.8" fill="currentColor"/><circle cx="18" cy="13" r="0.8" fill="currentColor"/></svg>
+            <span id="gameName"></span>
+            <span class="tag" id="dropsTag" hidden>Drops ativados</span>
+          </div>
+        </div>
+        <span class="pill" id="pill"><span class="dot"></span><span id="pillText">Desligado</span></span>
+      </div>
+      <div class="status-text muted small" id="statusText"></div>
+      <div class="busy small" id="busy" hidden><span class="spinner"></span><span id="busyText"></span></div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">Assistindo há</div>
+          <div class="stat-value" id="watchTime">—</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Próximo resgate</div>
+          <div class="stat-value" id="nextClaim">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- progresso -->
+    <section class="card list" id="progressCard" hidden>
+      <div class="list-head"><h3>Drops em andamento</h3></div>
+      <ul id="progressList"></ul>
+    </section>
+
+    <!-- resgates -->
+    <section class="card list">
+      <div class="list-head">
+        <h3>Últimos resgates</h3>
+        <button class="btn btn-ghost small-btn" id="clearLog" title="Limpar histórico">Limpar</button>
+      </div>
+      <ul id="claimList"></ul>
+      <div class="empty faint small" id="claimEmpty">Nenhum drop resgatado ainda.</div>
+    </section>
+  </main>
+
+  <footer class="actions">
+    <button class="btn" id="claimNow" title="Abrir o inventário e resgatar agora">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
+      Resgatar agora
+    </button>
+    <button class="btn" id="focusWindow" title="Mostrar a janela da stream">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M10 9l5 2.5-5 2.5z"/></svg>
+      Janela
+    </button>
+    <button class="btn btn-icon" id="openOptions" title="Configurações">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </footer>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
