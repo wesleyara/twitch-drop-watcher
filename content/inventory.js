@@ -1,0 +1,111 @@
+// Content script de twitch.tv/drops/inventory. Só age na aba aberta pela extensão:
+// clica nos botões de resgate e informa o progresso dos drops em andamento.
+(() => {
+  const CLAIM_TEXT = /^(claim|claim now|resgatar|resgatar agora|reivindicar|reclamar|obtener|réclamer|einlösen|abholen)\b/i;
+  const SEL = {
+    loggedIn: '[data-a-target="user-menu-toggle"]',
+    loginButton: '[data-a-target="login-button"]',
+    progress: '[role="progressbar"]',
+  };
+  const LOAD_TIMEOUT_MS = 30_000;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const claimButtons = () =>
+    [...document.querySelectorAll('button')].filter(
+      (b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && CLAIM_TEXT.test(b.textContent.trim()),
+    );
+
+  /** Sobe na árvore até achar um bloco com nome do drop (alt da imagem ou primeiro texto relevante). */
+  function nameNear(el) {
+    let node = el;
+    for (let i = 0; i < 8 && node; i++, node = node.parentElement) {
+      const img = node.querySelector('img[alt]');
+      if (img?.alt?.trim()) return img.alt.trim();
+      const p = [...node.querySelectorAll('p, h3, h4')].map((x) => x.textContent.trim()).find((t) => t && t.length < 80 && !CLAIM_TEXT.test(t) && !/%/.test(t));
+      if (p && i >= 2) return p;
+    }
+    return 'Drop';
+  }
+
+  // "27% de 2 horas", "of 30 minutes", "1,5 h"…
+  const DURATION_RE = /(\d+(?:[.,]\d+)?)\s*(horas?|hours?|hrs?|h|minutos?|minutes?|mins?)\b/i;
+
+  function parseDuration(text) {
+    const m = text.match(DURATION_RE);
+    if (!m) return null;
+    const n = Number(m[1].replace(',', '.'));
+    return /^h/i.test(m[2]) ? n * 60 : n;
+  }
+
+  /** Procura a duração total do drop no menor bloco ao redor da barra que contenha um %. */
+  function totalMinutesNear(bar) {
+    let node = bar.parentElement;
+    for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
+      const text = node.innerText || '';
+      if (text.length > 400) break;
+      if (/%/.test(text)) {
+        const after = text.slice(text.indexOf('%'));
+        const total = parseDuration(after) ?? parseDuration(text);
+        if (total) return total;
+      }
+    }
+    return null;
+  }
+
+  function readProgress() {
+    return [...document.querySelectorAll(SEL.progress)]
+      .map((bar) => {
+        const now = Number(bar.getAttribute('aria-valuenow'));
+        const max = Number(bar.getAttribute('aria-valuemax') || 100);
+        if (!Number.isFinite(now) || !max) return null;
+        return { name: nameNear(bar), percent: Math.round((now / max) * 100), totalMin: totalMinutesNear(bar) };
+      })
+      .filter(Boolean)
+      .slice(0, 12);
+  }
+
+  // O menu do usuário existe mesmo deslogado; o botão "Entrar" só aparece deslogado.
+  function isLoggedIn() {
+    if (location.pathname.startsWith('/login')) return false;
+    return !document.querySelector(SEL.loginButton);
+  }
+
+  async function waitForContent() {
+    const started = Date.now();
+    // espera o app renderizar: botões de resgate, barras de progresso ou o menu do usuário
+    while (Date.now() - started < LOAD_TIMEOUT_MS) {
+      if (claimButtons().length || document.querySelector(SEL.progress)) return;
+      if (location.pathname.startsWith('/login')) return;
+      if (document.querySelector(SEL.loggedIn) && Date.now() - started > (isLoggedIn() ? 10_000 : 4_000)) return;
+      await sleep(1000);
+    }
+  }
+
+  async function run() {
+    await waitForContent();
+    await sleep(1500);
+
+    const loggedIn = isLoggedIn();
+    const claimed = [];
+    if (loggedIn) {
+      const clicked = new WeakSet();
+      for (let round = 0; round < 15; round++) {
+        const btn = claimButtons().find((b) => !clicked.has(b));
+        if (btn) clicked.add(btn);
+        if (!btn) break;
+        claimed.push(nameNear(btn));
+        btn.click();
+        await sleep(2500);
+      }
+    }
+    if (claimed.length) await sleep(1500);
+    chrome.runtime.sendMessage({ type: 'inventoryResult', loggedIn, claimed, progress: readProgress() }).catch(() => {});
+  }
+
+  chrome.runtime
+    .sendMessage({ type: 'hello' })
+    .then((hello) => {
+      if (hello?.role === 'inventory') run();
+    })
+    .catch(() => {});
+})();
