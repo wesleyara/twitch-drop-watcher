@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Drop Watcher",
+  "short_name": "Drop Watcher",
+  "version": "1.0.0",
+  "description": "Assiste a uma stream da Twitch numa janela dedicada e resgata os drops automaticamente.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Drop Watcher",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "options_page": "options/options.html",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["storage", "alarms", "tabs", "notifications"],
+  "host_permissions": ["https://www.twitch.tv/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.twitch.tv/*"],
+      "exclude_matches": ["https://www.twitch.tv/drops/*"],
+      "js": ["content/stream.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.twitch.tv/drops/inventory*"],
+      "js": ["content/inventory.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
