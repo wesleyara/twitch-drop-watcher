@@ -1,0 +1,13 @@
+# pacotes gerados
+*.zip
+*.crx
+*.pem
+
+# editor / sistema
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+node_modules/
