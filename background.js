@@ -1,0 +1,695 @@
+// Service worker: mantém a stream tocando numa janela dedicada, troca de canal quando
+// fica offline e resgata drops no inventário periodicamente.
+import { getSettings, saveSettings, normalizeChannel, gameMatches, WINDOW_SIZES } from './shared/settings.js';
+
+const TWITCH = 'https://www.twitch.tv';
+const INVENTORY_URL = `${TWITCH}/drops/inventory`;
+const PROBE_TIMEOUT_MS = 45_000;
+const INVENTORY_TIMEOUT_MS = 60_000;
+const MAX_LOG = 30;
+const ICON = 'icons/icon128.png';
+
+const ALARM = { live: 'liveCheck', claim: 'claim', primary: 'primaryCheck', claimEta: 'claimEta' };
+
+const STATE_DEFAULT = {
+  enabled: false,
+  windowId: null,
+  streamTabId: null,
+  currentChannel: null,
+  onFallback: false,
+  status: 'off', // off | starting | watching | fallback | waiting | error
+  statusText: '',
+  watchingSince: null,
+  offlineStrikes: 0,
+  lastSearchAt: 0,
+  lastClaimAt: null,
+  claimedLog: [],
+  progress: [],
+  progressAt: null,
+  progressHistory: {},
+  nearNotified: {},
+  currentGame: null,
+  dropsEnabled: false,
+  offlineNotified: false,
+  busy: '',
+};
+
+/* ---------------- estado ---------------- */
+
+async function getState() {
+  const { state } = await chrome.storage.local.get('state');
+  return { ...STATE_DEFAULT, ...(state || {}) };
+}
+
+async function setState(patch) {
+  const next = { ...(await getState()), ...patch };
+  await chrome.storage.local.set({ state: next });
+  updateBadge(next);
+  return next;
+}
+
+const BADGE = {
+  watching: ['', '#22c55e'],
+  fallback: ['FB', '#f59e0b'],
+  waiting: ['…', '#64748b'],
+  starting: ['…', '#8b5cf6'],
+  error: ['!', '#ef4444'],
+  off: ['', '#000000'],
+};
+
+async function updateBadge(state) {
+  const [text, color] = BADGE[state.status] || BADGE.off;
+  let shown = state.status === 'watching' ? 'ON' : text;
+  if (state.enabled && ['watching', 'fallback'].includes(state.status) && state.progress?.length) {
+    const s = await getSettings();
+    if (s.badgeProgress) shown = `${Math.max(...state.progress.map((p) => p.percent))}%`;
+  }
+  chrome.action.setBadgeText({ text: state.enabled ? shown : '' }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color }).catch(() => {});
+}
+
+/* -------- papéis de abas gerenciadas (sobrevivem ao restart do SW) -------- */
+
+async function getRoles() {
+  const { roles } = await chrome.storage.session.get('roles');
+  return roles || {};
+}
+async function setRole(tabId, role, extra = {}) {
+  const roles = await getRoles();
+  roles[tabId] = { role, ...extra };
+  await chrome.storage.session.set({ roles });
+}
+async function clearRole(tabId) {
+  const roles = await getRoles();
+  delete roles[tabId];
+  await chrome.storage.session.set({ roles });
+}
+
+/* -------- fila exclusiva: uma operação longa por vez -------- */
+
+let queue = Promise.resolve();
+function exclusive(fn) {
+  const run = queue.then(() => fn());
+  queue = run.catch((e) => console.error('[DropWatcher]', e));
+  return run;
+}
+
+/* -------- espera de resultado vindo de content script -------- */
+
+const waiters = new Map();
+function waitForTab(tabId, type, ms) {
+  return new Promise((resolve) => {
+    const key = `${tabId}:${type}`;
+    const timer = setTimeout(() => {
+      waiters.delete(key);
+      resolve(null);
+    }, ms);
+    waiters.set(key, (data) => {
+      clearTimeout(timer);
+      waiters.delete(key);
+      resolve(data);
+    });
+  });
+}
+function resolveWaiter(tabId, type, data) {
+  const fn = waiters.get(`${tabId}:${type}`);
+  if (fn) fn(data);
+}
+
+/* ---------------- utilidades ---------------- */
+
+const channelUrl = (c) => `${TWITCH}/${c}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function channelFromUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== 'www.twitch.tv') return '';
+    return normalizeChannel(u.pathname.split('/')[1] || '');
+  } catch {
+    return '';
+  }
+}
+
+async function notify(kind, title, message) {
+  const s = await getSettings();
+  const enabled = { claim: s.notifyClaim, switch: s.notifySwitch, offline: s.notifyAllOffline, error: s.notifyErrors, near: s.notifyNearEnd }[kind];
+  if (!enabled) return;
+  chrome.notifications.create(`dw-${kind}-${Date.now()}`, {
+    type: 'basic',
+    iconUrl: ICON,
+    title,
+    message,
+    priority: kind === 'claim' ? 2 : 0,
+  });
+}
+
+async function tabExists(tabId) {
+  if (tabId == null) return false;
+  try {
+    await chrome.tabs.get(tabId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function windowExists(windowId) {
+  if (windowId == null) return false;
+  try {
+    await chrome.windows.get(windowId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Cria uma aba já registrada com um papel antes de carregar a Twitch (evita corrida com o content script). */
+async function createManagedTab(windowId, url, role, extra) {
+  const s = await getSettings();
+  const tab = await chrome.tabs.create({ windowId, url: 'about:blank', active: false });
+  await setRole(tab.id, role, extra);
+  await chrome.tabs.update(tab.id, { url, muted: s.muted });
+  return tab;
+}
+
+async function closeTab(tabId) {
+  await clearRole(tabId);
+  await chrome.tabs.remove(tabId).catch(() => {});
+}
+
+/* ---------------- janela dedicada ---------------- */
+
+async function ensureWindow() {
+  const st = await getState();
+  if ((await windowExists(st.windowId)) && (await tabExists(st.streamTabId))) return st;
+
+  const s = await getSettings();
+  const channel = st.currentChannel || s.primaryChannel;
+  const { width, height } = WINDOW_SIZES[s.windowSize];
+
+  let windowId = st.windowId;
+  let tabId;
+  if (await windowExists(windowId)) {
+    // janela existe mas a aba da stream sumiu
+    const tab = await chrome.tabs.create({ windowId, url: 'about:blank', active: true });
+    tabId = tab.id;
+  } else {
+    const win = await chrome.windows.create({ url: 'about:blank', focused: false, width, height, type: 'normal' });
+    windowId = win.id;
+    tabId = win.tabs[0].id;
+    if (s.windowState === 'minimized') await chrome.windows.update(windowId, { state: 'minimized' });
+  }
+  await setRole(tabId, 'stream');
+  await chrome.tabs.update(tabId, { url: channelUrl(channel), muted: s.muted, autoDiscardable: false });
+
+  return setState({
+    windowId,
+    streamTabId: tabId,
+    currentChannel: channel,
+    onFallback: channel !== s.primaryChannel,
+    watchingSince: Date.now(),
+    offlineStrikes: 0,
+  });
+}
+
+async function navigateStream(channel, { isFallback, reason } = {}) {
+  const st = await ensureWindow();
+  const s = await getSettings();
+  await chrome.tabs.update(st.streamTabId, { url: channelUrl(channel), muted: s.muted });
+  const fallback = isFallback ?? channel !== s.primaryChannel;
+  await setState({
+    currentChannel: channel,
+    onFallback: fallback,
+    status: fallback ? 'fallback' : 'watching',
+    statusText: reason || '',
+    watchingSince: Date.now(),
+    offlineStrikes: 0,
+    offlineNotified: false,
+  });
+}
+
+/* ---------------- alarms ---------------- */
+
+async function scheduleAlarms() {
+  const s = await getSettings();
+  await chrome.alarms.clearAll();
+  chrome.alarms.create(ALARM.live, { delayInMinutes: Math.max(0.5, s.liveCheckIntervalMin), periodInMinutes: s.liveCheckIntervalMin });
+  chrome.alarms.create(ALARM.claim, { delayInMinutes: 1, periodInMinutes: s.claimIntervalMin });
+  chrome.alarms.create(ALARM.primary, { delayInMinutes: s.primaryCheckIntervalMin, periodInMinutes: s.primaryCheckIntervalMin });
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  const st = await getState();
+  if (!st.enabled) return;
+  if (alarm.name === ALARM.live) exclusive(liveCheck);
+  else if (alarm.name === ALARM.claim || alarm.name === ALARM.claimEta) exclusive(runClaim);
+  else if (alarm.name === ALARM.primary) exclusive(primaryCheck);
+});
+
+/* ---------------- liga / desliga ---------------- */
+
+async function start() {
+  const s = await getSettings();
+  if (!s.primaryChannel) {
+    await setState({ enabled: false, status: 'error', statusText: 'Defina um canal principal nas configurações.' });
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  const prev = await getState();
+  if (prev.enabled && (await windowExists(prev.windowId))) {
+    await scheduleAlarms();
+    return;
+  }
+  await setState({ ...STATE_DEFAULT, enabled: true, status: 'starting', statusText: 'Abrindo a stream…', claimedLog: (await getState()).claimedLog, progressHistory: (await getState()).progressHistory, currentChannel: s.primaryChannel });
+  await ensureWindow();
+  await scheduleAlarms();
+}
+
+async function stop() {
+  const st = await getState();
+  await setState({ enabled: false, status: 'off', statusText: '', busy: '' });
+  await chrome.alarms.clearAll();
+  if (await windowExists(st.windowId)) await chrome.windows.remove(st.windowId).catch(() => {});
+  await chrome.storage.session.set({ roles: {} });
+  await setState({ windowId: null, streamTabId: null, currentChannel: null, watchingSince: null });
+}
+
+/* ---------------- checagem de "ao vivo" ---------------- */
+
+async function getStreamStatus(tabId) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, { type: 'getStatus' });
+  } catch {
+    return null;
+  }
+}
+
+async function liveCheck() {
+  let st = await getState();
+  if (!st.enabled) return;
+  st = await ensureWindow();
+  const s = await getSettings();
+
+  // A Twitch pode ter redirecionado (raid/host): volta ao canal esperado ou troca.
+  const tab = await chrome.tabs.get(st.streamTabId);
+  const onChannel = channelFromUrl(tab.url || tab.pendingUrl || '');
+  if (onChannel && onChannel !== st.currentChannel) {
+    await setState({ statusText: `Redirecionado para ${onChannel} (provável raid).` });
+    return findAndSwitch({ exclude: st.currentChannel, reason: `${st.currentChannel} encerrou a live` });
+  }
+
+  if (st.status === 'waiting') return findAndSwitch({}); // sondagem por HTML é barata
+
+  const status = await getStreamStatus(st.streamTabId);
+  if (!status) {
+    const strikes = st.offlineStrikes + 1;
+    await setState({ offlineStrikes: strikes });
+    if (strikes >= 3) {
+      await chrome.tabs.reload(st.streamTabId).catch(() => {});
+      await setState({ offlineStrikes: 0, statusText: 'Página recarregada' });
+    }
+    return;
+  }
+
+  const ev = evaluate(s, status);
+  const info = { currentGame: status.game || null, dropsEnabled: Boolean(status.dropsEnabled) };
+  if (ev.ok) {
+    const want = st.onFallback ? 'fallback' : 'watching';
+    if (st.status !== want || st.offlineStrikes || st.currentGame !== info.currentGame) {
+      await setState({ ...info, status: want, offlineStrikes: 0, statusText: '' });
+    }
+    return;
+  }
+
+  const strikes = st.offlineStrikes + 1;
+  const what = describe(st.currentChannel, status, ev);
+  await setState({ ...info, offlineStrikes: strikes, statusText: `${what} (${strikes}/${s.offlineStrikes})` });
+  if (strikes >= s.offlineStrikes) await findAndSwitch({ exclude: st.currentChannel, reason: what });
+}
+
+/**
+ * Decide se a live serve para o drop: precisa estar ao vivo e, se houver jogo configurado,
+ * na categoria certa. `strictGame` = categoria desconhecida conta como inválida (usado nas sondagens).
+ */
+function evaluate(s, status, { strictGame = false } = {}) {
+  if (!status?.live) return { ok: false, why: 'offline' };
+  if (!s.gameName) return { ok: true };
+  if (!status.game && !status.slug) return strictGame ? { ok: false, why: 'unknownGame' } : { ok: true, unknownGame: true };
+  if (gameMatches(s.gameName, status.game, status.slug)) return { ok: true };
+  return { ok: false, why: 'wrongGame' };
+}
+
+const describe = (channel, status, ev) =>
+  ev.why === 'wrongGame' ? `${channel} está em ${status.game || 'outro jogo'}` : `${channel} está offline`;
+
+function decodeHtml(v) {
+  return v
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+/**
+ * Lê o cabeçalho HTML do canal (sem abrir aba). A Twitch entrega:
+ *   og:title    "Canal - Ao vivo na Twitch" (ao vivo) | "Canal - Twitch" (offline)
+ *   description "título da live | Transmitindo <jogo>."
+ */
+async function fetchChannelMeta(channel) {
+  try {
+    const res = await fetch(channelUrl(channel), { credentials: 'include', cache: 'no-store' });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const metas = {};
+    for (const tag of html.match(/<meta\b[^>]*>/gi) || []) {
+      const key = tag.match(/\b(?:property|name)="([^"]+)"/i)?.[1];
+      const content = tag.match(/\bcontent="([^"]*)"/i)?.[1];
+      if (key && content != null) metas[key.toLowerCase()] = decodeHtml(content);
+    }
+    const title = metas['og:title'];
+    if (!title || !/twitch\s*$/i.test(title)) return null;
+    const suffix = title.split(' - ').pop().trim().toLowerCase();
+    const live = suffix !== 'twitch';
+    let game = null;
+    const desc = metas.description || metas['og:description'] || '';
+    if (live && desc.includes('|')) {
+      game = desc.split('|').pop().trim()
+        .replace(/^(transmitindo|streaming|transmitiendo|en train de streamer|streamt)\s+/i, '')
+        .replace(/\.$/, '').trim() || null;
+    }
+    return { live, game, slug: null, source: 'meta' };
+  } catch {
+    return null;
+  }
+}
+
+/** Verifica se o canal está ao vivo no jogo certo: primeiro pelo HTML, e só abre aba se não der para saber. */
+async function probeChannel(channel) {
+  const s = await getSettings();
+  await setState({ busy: `Verificando ${channel}…` });
+  const meta = await fetchChannelMeta(channel);
+  if (meta && (!meta.live || !s.gameName || meta.game)) {
+    await setState({ busy: '' });
+    return evaluate(s, meta, { strictGame: true }).ok;
+  }
+  return probeChannelInTab(channel);
+}
+
+/** Abre o canal numa aba temporária e devolve se está ao vivo no jogo certo. */
+async function probeChannelInTab(channel) {
+  const st = await ensureWindow();
+  await setState({ busy: `Verificando ${channel}…` });
+  const tab = await createManagedTab(st.windowId, channelUrl(channel), 'probe', { channel });
+  const result = await waitForTab(tab.id, 'probeResult', PROBE_TIMEOUT_MS);
+  await closeTab(tab.id);
+  await setState({ busy: '' });
+  return evaluate(await getSettings(), result, { strictGame: true }).ok;
+}
+
+async function findAndSwitch({ exclude, reason }) {
+  const s = await getSettings();
+  const st = await getState();
+  const candidates = [s.primaryChannel, ...s.fallbackChannels].filter((c) => c && c !== exclude);
+  await setState({ lastSearchAt: Date.now() });
+
+  for (const channel of candidates) {
+    if (!(await getState()).enabled) return;
+    if (await probeChannel(channel)) {
+      const isFallback = channel !== s.primaryChannel;
+      await navigateStream(channel, { isFallback, reason });
+      await notify('switch', isFallback ? 'Trocando para o fallback' : 'De volta ao canal principal', `${reason ? reason + '. ' : ''}Assistindo agora: ${channel}`);
+      return;
+    }
+  }
+
+  // ninguém ao vivo: estaciona no principal e espera
+  const stTab = await ensureWindow();
+  const parked = await chrome.tabs.get(stTab.streamTabId).catch(() => null);
+  if (channelFromUrl(parked?.url || parked?.pendingUrl || '') !== s.primaryChannel) {
+    await chrome.tabs.update(stTab.streamTabId, { url: channelUrl(s.primaryChannel) });
+  }
+  await setState({
+    status: 'waiting',
+    currentChannel: s.primaryChannel,
+    onFallback: false,
+    statusText: s.gameName
+      ? `Nenhum canal da lista está ao vivo em ${s.gameName}. Tentando de novo em breve.`
+      : 'Nenhum canal da lista está ao vivo. Tentando de novo em breve.',
+    watchingSince: null,
+    offlineStrikes: 0,
+  });
+  if (!st.offlineNotified) {
+    await notify('offline', s.gameName ? `Ninguém ao vivo em ${s.gameName}` : 'Todos os canais offline', 'Vou continuar verificando e volto a assistir assim que alguém entrar ao vivo.');
+    await setState({ offlineNotified: true });
+  }
+}
+
+async function primaryCheck() {
+  const st = await getState();
+  if (!st.enabled) return;
+  const s = await getSettings();
+  if (st.status === 'waiting') return findAndSwitch({});
+  if (!st.onFallback || st.currentChannel === s.primaryChannel) return;
+  if (await probeChannel(s.primaryChannel)) {
+    await navigateStream(s.primaryChannel, { isFallback: false, reason: `${s.primaryChannel} voltou ao vivo` });
+    await notify('switch', 'De volta ao canal principal', `${s.primaryChannel} voltou ao vivo.`);
+  }
+}
+
+/* ---------------- resgate no inventário ---------------- */
+
+async function runClaim() {
+  const st = await ensureWindow();
+  await setState({ busy: 'Verificando inventário…' });
+  const tab = await createManagedTab(st.windowId, INVENTORY_URL, 'inventory');
+  const result = await waitForTab(tab.id, 'inventoryResult', INVENTORY_TIMEOUT_MS);
+  await closeTab(tab.id);
+
+  const now = Date.now();
+  if (!result) {
+    await setState({ busy: '', lastClaimAt: now, statusText: 'Inventário não respondeu a tempo.' });
+    return;
+  }
+  if (!result.loggedIn) {
+    const wasError = (await getState()).status === 'error';
+    await setState({ busy: '', lastClaimAt: now, status: 'error', statusText: 'Você não está logado na Twitch.' });
+    if (!wasError) await notify('error', 'Login necessário', 'Entre na sua conta da Twitch para que os drops possam ser resgatados.');
+    return;
+  }
+
+  const fresh = await getState();
+  const claimedLog = [
+    ...result.claimed.map((name) => ({ name, at: now, channel: fresh.currentChannel })),
+    ...fresh.claimedLog,
+  ].slice(0, MAX_LOG);
+  const { progress, progressHistory } = enrichProgress(result.progress || [], fresh.progressHistory, now, fresh.watchingSince);
+  const patch = { busy: '', lastClaimAt: now, progress, progressHistory, progressAt: now, claimedLog };
+  if (fresh.status === 'error') Object.assign(patch, { status: fresh.onFallback ? 'fallback' : 'watching', statusText: '' });
+  await setState(patch);
+  await afterProgress(progress, now);
+
+  if (result.claimed.length) {
+    const names = result.claimed.join(', ');
+    await notify('claim', result.claimed.length > 1 ? `${result.claimed.length} drops resgatados!` : 'Drop resgatado!', names);
+  }
+}
+
+/* ---------------- progresso dos drops ---------------- */
+
+/**
+ * Calcula minutos restantes e horário previsto de cada drop em andamento.
+ * Usa a duração total lida no card; se não houver, estima pela velocidade
+ * de avanço do % entre leituras do inventário.
+ */
+function enrichProgress(items, prevHistory = {}, now, watchingSince) {
+  const progressHistory = {};
+  const progress = items
+    .filter((p) => p.percent < 100)
+    .map((p) => {
+      const prev = prevHistory[p.name];
+      // reinicia a amostra se o % voltou ou se a sessão de assistir recomeçou (troca de canal, pausa)
+      const valid = prev && p.percent >= prev.p0 && (!watchingSince || prev.t0 >= watchingSince);
+      const h = valid ? prev : { p0: p.percent, t0: now };
+      progressHistory[p.name] = h;
+
+      let remainingMin = null;
+      let estimated = false;
+      if (p.totalMin) {
+        remainingMin = (p.totalMin * (100 - p.percent)) / 100;
+      } else if (p.percent > h.p0 && now > h.t0) {
+        const ratePerMin = (p.percent - h.p0) / ((now - h.t0) / 60_000);
+        remainingMin = (100 - p.percent) / ratePerMin;
+        estimated = true;
+      }
+      return {
+        ...p,
+        remainingMin: remainingMin == null ? null : Math.max(0, Math.round(remainingMin)),
+        estimated,
+        eta: remainingMin == null ? null : now + remainingMin * 60_000,
+      };
+    })
+    .sort((a, b) => (a.remainingMin ?? Infinity) - (b.remainingMin ?? Infinity) || b.percent - a.percent);
+  return { progress, progressHistory };
+}
+
+async function afterProgress(progress, now) {
+  const s = await getSettings();
+  const st = await getState();
+
+  // aviso de "quase pronto", uma vez por drop
+  const nearNotified = {};
+  for (const p of progress) {
+    const already = st.nearNotified?.[p.name];
+    if (already) nearNotified[p.name] = already;
+    if (!already && p.remainingMin != null && p.remainingMin <= s.nearEndMinutes) {
+      nearNotified[p.name] = now;
+      await notify('near', 'Drop quase pronto', `${p.name}: faltam ~${Math.max(1, p.remainingMin)} min (${p.percent}%).`);
+    }
+  }
+  await setState({ nearNotified });
+
+  // agenda um resgate extra logo após o drop mais próximo completar
+  const next = progress.find((p) => p.eta);
+  if (next) {
+    const when = next.eta + 60_000;
+    const regular = await chrome.alarms.get(ALARM.claim);
+    if (!regular || when < regular.scheduledTime - 60_000) chrome.alarms.create(ALARM.claimEta, { when });
+  }
+}
+
+/* ---------------- mensagens ---------------- */
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  handleMessage(msg, sender).then(sendResponse, (e) => sendResponse({ error: String(e?.message || e) }));
+  return true;
+});
+
+async function handleMessage(msg, sender) {
+  const tabId = sender.tab?.id;
+  switch (msg?.type) {
+    // content scripts
+    case 'hello': {
+      if (tabId == null) return { role: null };
+      const roles = await getRoles();
+      const entry = roles[tabId];
+      if (!entry) return { role: null };
+      return { ...entry, settings: await getSettings() };
+    }
+    case 'probeResult':
+      resolveWaiter(tabId, 'probeResult', msg);
+      return { ok: true };
+    case 'inventoryResult':
+      resolveWaiter(tabId, 'inventoryResult', msg);
+      return { ok: true };
+    case 'streamReport': {
+      const st = await getState();
+      if (!st.enabled || tabId !== st.streamTabId) return { ok: true };
+      const s = await getSettings();
+      const ev = evaluate(s, msg, { strictGame: true });
+      const info = { currentGame: msg.game || null, dropsEnabled: Boolean(msg.dropsEnabled) };
+      if (ev.ok) {
+        await setState({ ...info, status: st.onFallback ? 'fallback' : 'watching', statusText: '', offlineStrikes: 0, watchingSince: st.watchingSince || Date.now() });
+      } else if (st.status !== 'waiting') {
+        await setState(info);
+        exclusive(() => findAndSwitch({ exclude: st.currentChannel, reason: describe(st.currentChannel, msg, ev) }));
+      }
+      return { ok: true };
+    }
+    case 'streamNavigated': {
+      const st = await getState();
+      if (st.enabled && tabId === st.streamTabId && msg.channel && msg.channel !== st.currentChannel) {
+        exclusive(() => findAndSwitch({ exclude: st.currentChannel, reason: `${st.currentChannel} encerrou a live` }));
+      }
+      return { ok: true };
+    }
+
+    // popup / opções
+    case 'start':
+      await exclusive(start);
+      return getState();
+    case 'stop':
+      await stop();
+      return getState();
+    case 'claimNow':
+      exclusive(runClaim);
+      return { ok: true };
+    case 'checkNow':
+      exclusive(liveCheck);
+      return { ok: true };
+    case 'focusWindow': {
+      const st = await getState();
+      if (await windowExists(st.windowId)) {
+        await chrome.windows.update(st.windowId, { focused: true, state: 'normal' });
+        if (st.streamTabId != null) await chrome.tabs.update(st.streamTabId, { active: true });
+      }
+      return { ok: true };
+    }
+    case 'setPrimary': {
+      const s = await saveSettings({ primaryChannel: msg.channel });
+      return { settings: s };
+    }
+    case 'clearLog':
+      await setState({ claimedLog: [] });
+      return { ok: true };
+    default:
+      return { error: 'unknown message' };
+  }
+}
+
+/* ---------------- reações a mudanças ---------------- */
+
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'sync' || !changes.settings) return;
+  const oldS = changes.settings.oldValue || {};
+  const newS = changes.settings.newValue || {};
+  const st = await getState();
+  if (!st.enabled) return;
+
+  if (['claimIntervalMin', 'liveCheckIntervalMin', 'primaryCheckIntervalMin'].some((k) => oldS[k] !== newS[k])) {
+    await scheduleAlarms();
+  }
+  if (oldS.badgeProgress !== newS.badgeProgress) updateBadge(st);
+  if (newS.gameName !== oldS.gameName) exclusive(liveCheck);
+  if (oldS.muted !== newS.muted && (await tabExists(st.streamTabId))) {
+    await chrome.tabs.update(st.streamTabId, { muted: Boolean(newS.muted) });
+  }
+  if (newS.primaryChannel && oldS.primaryChannel !== newS.primaryChannel) {
+    exclusive(() => navigateStream(newS.primaryChannel, { isFallback: false, reason: 'Canal principal alterado' }));
+  }
+});
+
+chrome.windows.onRemoved.addListener(async (windowId) => {
+  const st = await getState();
+  if (!st.enabled || windowId !== st.windowId) return;
+  await chrome.storage.session.set({ roles: {} });
+  await setState({ windowId: null, streamTabId: null });
+  await sleep(1500);
+  if ((await getState()).enabled) exclusive(ensureWindow);
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const roles = await getRoles();
+  if (roles[tabId]) await clearRole(tabId);
+});
+
+chrome.runtime.onStartup.addListener(async () => {
+  const st = await getState();
+  const s = await getSettings();
+  await chrome.storage.session.set({ roles: {} });
+  await setState({ windowId: null, streamTabId: null, busy: '' });
+  if (st.enabled && s.autoResume) exclusive(start);
+  else await setState({ enabled: false, status: 'off', statusText: '' });
+});
+
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  const st = await getState();
+  updateBadge(st);
+  if (reason === 'install') chrome.runtime.openOptionsPage();
+});
+
+chrome.notifications.onClicked.addListener(async (id) => {
+  if (!id.startsWith('dw-')) return;
+  const st = await getState();
+  if (await windowExists(st.windowId)) chrome.windows.update(st.windowId, { focused: true, state: 'normal' });
+  chrome.notifications.clear(id);
+});
