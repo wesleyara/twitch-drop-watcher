@@ -1,4 +1,5 @@
 import { DEFAULTS, getSettings, saveSettings, resetSettings, sanitize, normalizeChannel, applyTheme } from '../shared/settings.js';
+import { mountDashboard } from '../shared/dashboard.js';
 
 const $ = (id) => document.getElementById(id);
 let settings = { ...DEFAULTS };
@@ -271,6 +272,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 /* ---------- init ---------- */
+mountDashboard($('dashboard'), { actions: ['claimNow', 'checkNow', 'focusWindow'], logLimit: 30, toast });
+
 (async () => {
   settings = await getSettings();
   renderAll();

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Drop Watcher — Configurações</title>
   <link rel="stylesheet" href="../ui/theme.css" />
+  <link rel="stylesheet" href="../ui/dashboard.css" />
   <link rel="stylesheet" href="options.css" />
 </head>
 <body>
@@ -18,7 +19,8 @@
         </div>
       </div>
       <nav id="nav">
-        <a href="#canais" class="active"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Canais</a>
+        <a href="#painel" class="active"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+        <a href="#canais"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Canais</a>
         <a href="#tempos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Tempos</a>
         <a href="#player"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M10 8.5l5 2.5-5 2.5z"/></svg>Player e janela</a>
         <a href="#notificacoes"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Notificações</a>
@@ -35,6 +37,15 @@
     </aside>
 
     <main class="content">
+      <!-- PAINEL -->
+      <section id="painel" class="section">
+        <header>
+          <h1>Painel</h1>
+          <p class="muted">O que a extensão está fazendo agora: canal, jogo, quanto falta para cada drop e o que já foi resgatado.</p>
+        </header>
+        <div id="dashboard" class="wide"></div>
+      </section>
+
       <!-- CANAIS -->
       <section id="canais" class="section">
         <header>

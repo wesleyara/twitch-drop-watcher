@@ -1,0 +1,78 @@
+/* Painel de status (shared/dashboard.js), usado no popup e na página de configurações. */
+.dash { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.dash-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-content: start; min-width: 0; }
+.dash h3 { font-family: var(--font-display); font-size: var(--fs-xs); margin: 0; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-3); font-weight: 600; }
+
+/* status */
+.dash .status { padding: var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.status-head { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.status-head .pill { margin-top: 2px; flex: none; }
+.who { flex: 1; min-width: 0; }
+.channel { font-family: var(--mono); font-weight: 700; font-size: var(--fs-md); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-text { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); }
+.status-text:empty { display: none; }
+
+.game { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); color: var(--text-2); font-weight: 600; min-width: 0; }
+.game svg { width: 14px; height: 14px; flex: none; }
+.game .game-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.game.wrong { color: var(--err); }
+.tag { flex: none; margin-left: var(--sp-1); padding: 1px var(--sp-2); border-radius: var(--r-xs); font-size: var(--fs-2xs); font-weight: 700; background: var(--ok-soft); color: var(--ok); white-space: nowrap; }
+
+.busy { display: flex; align-items: center; gap: var(--sp-2); color: var(--accent-text); font-weight: 600; }
+.spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.stat { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r); padding: var(--sp-2) var(--sp-3); min-width: 0; }
+.stat-label { font-size: var(--fs-2xs); color: var(--text-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-value { font-family: var(--mono); font-size: var(--fs-lg); font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+/* listas */
+.dash .list { padding: var(--sp-3) var(--sp-4) var(--sp-4); min-width: 0; }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 28px; margin-bottom: var(--sp-2); }
+.count-badge:not(:empty) { min-width: 22px; height: 20px; padding: 0 var(--sp-2); border-radius: var(--r-full); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); font-family: var(--mono); font-weight: 700; font-size: var(--fs-2xs); }
+.small-btn { height: 26px; padding: 0 var(--sp-2); font-size: var(--fs-xs); }
+.dash .list ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-height: var(--list-max, 260px); overflow: hidden auto;
+  /* espaço para o contorno de destaque (box-shadow) dos cards não ser cortado */
+  padding: 3px; margin: -3px; }
+.dash .list ul > li { min-width: 0; }
+.li-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
+.li-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.li-meta { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* drops em andamento */
+.drop { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--border); }
+.drop.next { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.drop.ready { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.drop.ready .drop-pct, .ok-text { color: var(--ok); font-weight: 600; }
+.drop.other { opacity: 0.6; }
+.drop-top { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
+.drop-title { display: grid; gap: 1px; min-width: 0; }
+.drop-sub { font-size: var(--fs-2xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-pct { font-family: var(--mono); font-weight: 700; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.drop-meta { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.drop-meta > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-meta > :last-child { flex: none; white-space: nowrap; }
+.drop-meta b { color: var(--text); font-family: var(--mono); font-weight: 700; }
+
+/* resgates */
+.claim-item { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.claim-icon { width: 28px; height: 28px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; }
+.claim-icon svg { width: 14px; height: 14px; }
+.claim-body { flex: 1; min-width: 0; }
+.claim-body > .li-meta { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; }
+.dash .empty { padding: var(--sp-1) 0; }
+
+/* ações: botões com texto dividem o espaço, o de ícone fica no fim */
+.dash .actions { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)) auto; gap: var(--sp-2); }
+.dash .actions .btn { min-width: 0; }
+
+/* larga (página de configurações): duas colunas */
+.dash.wide { --list-max: 420px; gap: var(--sp-4); }
+@media (min-width: 900px) {
+  .dash.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+.dash.wide .status { padding: var(--sp-5); }
+.dash.wide .list { padding: var(--sp-4) var(--sp-5) var(--sp-5); }
+.dash.wide .actions { display: flex; flex-wrap: wrap; }
+.dash.wide .actions .btn { flex: 1 1 auto; }

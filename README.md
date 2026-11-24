@@ -14,6 +14,7 @@ Extensão do Chrome (Manifest V3, JavaScript puro, sem build) que mantém uma st
 - **Quanto falta:** mostra o progresso de cada drop no popup, com o horário previsto, o percentual no ícone e uma notificação quando faltar pouco. Um resgate extra é agendado para logo depois do horário previsto.
 - **Avisos do player** (conteúdo adulto, "Começar a assistir", pausa) são clicados automaticamente.
 - **Retoma sozinha** ao abrir o Chrome, se estava ligada.
+- **Painel** no popup e na página de configurações: canal, jogo, tempo assistido, próximo resgate, drops em andamento e histórico.
 - **Muito configurável:** intervalos, qualidade, tamanho da janela, notificações, tema claro/escuro e backup das configurações em JSON.
 - Funciona sem chave de API: tudo é lido das páginas públicas da Twitch, com a sua sessão.
 
@@ -36,7 +37,8 @@ Extensão do Chrome (Manifest V3, JavaScript puro, sem build) que mantém uma st
 | `content/stream.js` | Roda na página do canal. Detecta se está ao vivo e em qual jogo, ajusta o player e clica nos avisos. |
 | `content/inventory.js` | Roda no inventário. Clica em resgatar e lê o progresso dos drops. |
 | `shared/settings.js` | Padrões, validação e armazenamento das configurações (`chrome.storage.sync`). |
-| `popup/`, `options/`, `ui/theme.css` | Interface: popup de status e página de configurações. |
+| `shared/dashboard.js`, `ui/dashboard.css` | Painel de status compartilhado entre o popup e a página de configurações. |
+| `popup/`, `options/`, `ui/theme.css` | Interface: popup e página de configurações. |
 
 Para checar os canais de fallback, a extensão lê os metadados da página do canal. Eles dizem se o canal está ao vivo e qual o jogo, então não é preciso abrir uma aba. Se a leitura falhar, ela abre uma aba de verificação em segundo plano.
 
