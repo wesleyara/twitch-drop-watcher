@@ -481,11 +481,10 @@ async function runClaim() {
   }
 
   const fresh = await getState();
-  // resultados antigos mandavam só o nome (string)
-  const claimed = (result.claimed || []).map((c) => (typeof c === 'string' ? { name: c } : c));
+  const claimed = (result.claimed || []).map(claimEntry);
   const claimedLog = [
     ...claimed.map((c) => ({ name: c.name, campaign: c.campaign || '', at: now, channel: fresh.currentChannel })),
-    ...fresh.claimedLog,
+    ...fresh.claimedLog.map((c) => ({ ...c, ...claimEntry(c) })),
   ].slice(0, MAX_LOG);
   const s = await getSettings();
   const refGame = s.gameName || fresh.currentGame || '';
@@ -501,6 +500,14 @@ async function runClaim() {
 }
 
 /* ---------------- progresso dos drops ---------------- */
+
+/** Normaliza um item resgatado: aceita string (formato antigo) ou objeto, inclusive com `name` aninhado. */
+function claimEntry(c) {
+  let item = c;
+  while (item && typeof item === 'object' && item.name && typeof item.name === 'object') item = { ...item.name, ...item, name: item.name.name, campaign: item.campaign || item.name.campaign };
+  if (typeof item === 'string') return { name: item, campaign: '' };
+  return { ...item, name: typeof item?.name === 'string' && item.name ? item.name : 'Drop', campaign: typeof item?.campaign === 'string' ? item.campaign : '' };
+}
 
 const dropKey = (p) => p.key || `${p.campaign || ''}|${p.name}`;
 const dropLabel = (p) => (p.campaign ? `${p.name} (${p.campaign})` : p.name);

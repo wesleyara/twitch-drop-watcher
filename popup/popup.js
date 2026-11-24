@@ -110,7 +110,11 @@ function render() {
   );
 
   // histórico
-  const log = state.claimedLog || [];
+  // entradas antigas podem ter o nome como objeto ({ name, campaign }) em vez de texto
+  const log = (state.claimedLog || []).map((c) => {
+    const inner = c && typeof c.name === 'object' && c.name ? c.name : null;
+    return { ...c, name: String((inner ? inner.name : c?.name) || 'Drop'), campaign: (inner?.campaign ?? c?.campaign) || '' };
+  });
   $('claimEmpty').hidden = log.length > 0;
   $('clearLog').hidden = log.length === 0;
   $('claimList').replaceChildren(
