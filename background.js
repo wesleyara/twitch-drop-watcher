@@ -713,11 +713,41 @@ chrome.runtime.onStartup.addListener(async () => {
   else await setState({ enabled: false, status: 'off', statusText: '' });
 });
 
+/**
+ * Recarregar/atualizar a extensão apaga os alarmes e desliga os content scripts das abas abertas.
+ * Se estava ligada, retoma: re-registra e recarrega a aba da stream (para o script novo entrar),
+ * recria os alarmes e relê o inventário.
+ */
+async function resumeAfterUpdate() {
+  const st = await getState();
+  if (!st.enabled) return;
+  if ((await windowExists(st.windowId)) && (await tabExists(st.streamTabId))) {
+    await setRole(st.streamTabId, 'stream');
+    await chrome.tabs.reload(st.streamTabId).catch(() => {});
+    await setState({ busy: '', watchingSince: Date.now(), offlineStrikes: 0 });
+    await scheduleAlarms();
+  } else {
+    await setState({ windowId: null, streamTabId: null, busy: '' });
+    await start();
+  }
+  await runClaim();
+}
+
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   const st = await getState();
   updateBadge(st);
   if (reason === 'install') chrome.runtime.openOptionsPage();
+  else exclusive(resumeAfterUpdate);
 });
+
+/** Rede de segurança: sempre que o service worker acorda, recria os alarmes se estiver ligada e eles sumiram. */
+(async () => {
+  const st = await getState();
+  if (!st.enabled) return;
+  const alarms = await chrome.alarms.getAll();
+  const names = new Set(alarms.map((a) => a.name));
+  if (![ALARM.live, ALARM.claim, ALARM.primary].every((n) => names.has(n))) await scheduleAlarms();
+})().catch((e) => console.error('[DropWatcher]', e));
 
 chrome.notifications.onClicked.addListener(async (id) => {
   if (!id.startsWith('dw-')) return;
