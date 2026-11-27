@@ -18,8 +18,11 @@
       (b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && CLAIM_TEXT.test(b.textContent.trim()),
     );
 
-  // textos que não são nome de drop: botões, status, progresso e textos alternativos genéricos
-  const NOT_NAME = /%|^(resgatado|claimed|ver |sobre |about )|ícone|icon|imagem|image/i;
+  // drop de campanha encerrada: o card continua no inventário, com a barra parada e este aviso
+  const UNAVAILABLE = /não está mais disponível|nao esta mais disponivel|no longer available|ya no está disponible|n'est plus disponible|nicht mehr verfügbar/i;
+
+  // textos que não são nome de drop: botões, status, progresso, avisos e textos alternativos genéricos
+  const NOT_NAME = /%|^(resgatado|claimed|ver |sobre |about )|ícone|icon|imagem|image|disponível|available/i;
 
   /** Sobe na árvore até achar o nome do drop: primeiro um texto curto, depois o alt da imagem. */
   function nameNear(el) {
@@ -89,8 +92,19 @@
     });
   }
 
+  /** true se o aviso de indisponível está no bloco desta barra (e não em outro drop da página). */
+  function isUnavailable(bar) {
+    let node = bar.parentElement;
+    for (let i = 0; i < 12 && node; i++, node = node.parentElement) {
+      if (node.querySelectorAll(SEL.progress).length > 1) return false;
+      if (UNAVAILABLE.test(node.textContent || '')) return true;
+    }
+    return false;
+  }
+
   function readProgress() {
     const items = [...document.querySelectorAll(SEL.progress)]
+      .filter((bar) => !isUnavailable(bar))
       .map((bar) => {
         const now = Number(bar.getAttribute('aria-valuenow'));
         const max = Number(bar.getAttribute('aria-valuemax') || 100);
