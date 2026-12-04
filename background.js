@@ -32,6 +32,7 @@ const STATE_DEFAULT = {
   dropsEnabled: false,
   offlineNotified: false,
   sawGameDrops: false, // já apareceu drop do jogo no inventário nesta sessão
+  startedAt: null, // quando foi ligada (para o tempo mínimo antes de considerar "acabou")
   doneStrikes: 0, // leituras seguidas sem nenhum drop do jogo pendente
   busy: '',
 };
@@ -266,7 +267,7 @@ async function start() {
     await scheduleAlarms();
     return;
   }
-  await setState({ ...STATE_DEFAULT, enabled: true, status: 'starting', statusText: 'Abrindo a stream…', claimedLog: (await getState()).claimedLog, progressHistory: (await getState()).progressHistory, currentChannel: s.primaryChannel });
+  await setState({ ...STATE_DEFAULT, enabled: true, status: 'starting', statusText: 'Abrindo a stream…', startedAt: Date.now(), claimedLog: (await getState()).claimedLog, progressHistory: (await getState()).progressHistory, currentChannel: s.primaryChannel });
   await ensureWindow();
   await scheduleAlarms();
 }
@@ -563,20 +564,29 @@ function enrichProgress(items, prevHistory = {}, now, watchingSince, refGame = '
 
 /**
  * Fecha a stream quando não sobra nenhum drop do jogo no inventário (nem em andamento,
- * nem pronto para resgatar). Só conta depois de ter visto drops do jogo nesta sessão
- * (evita desligar logo ao ligar) e exige duas leituras vazias seguidas (evita falha de carregamento).
+ * nem pronto para resgatar). Só conta depois de ter visto drops do jogo nesta sessão ou
+ * de assistir por DONE_MIN_WATCH_MS (evita desligar logo ao ligar, antes de a Twitch
+ * registrar o progresso) e exige duas leituras vazias seguidas (evita falha de carregamento).
  * @returns {Promise<boolean>} true se desligou
  */
+// sem ter visto drops do jogo, espera esse tempo assistindo antes de concluir que não há nada:
+// é o tempo para a Twitch registrar o progresso de uma campanha que acabou de começar
+const DONE_MIN_WATCH_MS = 15 * 60_000;
+
 async function checkGameDone(progress, refGame) {
   const s = await getSettings();
   if (!s.stopWhenDone || !refGame) return false;
-  const st = await getState();
+  let st = await getState();
+  if (!st.startedAt) {
+    await setState({ startedAt: Date.now() });
+    st = await getState();
+  }
   const pending = progress.filter((p) => (p.gameSlug ? gameMatches(refGame, '', p.gameSlug) : !p.otherGame));
   if (pending.length) {
     if (!st.sawGameDrops || st.doneStrikes) await setState({ sawGameDrops: true, doneStrikes: 0 });
     return false;
   }
-  if (!st.sawGameDrops) return false;
+  if (!st.sawGameDrops && Date.now() - st.startedAt < DONE_MIN_WATCH_MS) return false;
   const doneStrikes = (st.doneStrikes || 0) + 1;
   if (doneStrikes < 2) {
     await setState({ doneStrikes });
@@ -585,7 +595,7 @@ async function checkGameDone(progress, refGame) {
     return false;
   }
   await stop();
-  const text = `Todos os drops de ${refGame} foram resgatados. A stream foi fechada.`;
+  const text = `Não há mais drops de ${refGame} para assistir ou resgatar. A stream foi fechada.`;
   await setState({ status: 'done', statusText: text, sawGameDrops: false, doneStrikes: 0 });
   await notify('done', 'Drops concluídos!', text);
   return true;
