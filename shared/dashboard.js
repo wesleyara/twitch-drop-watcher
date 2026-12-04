@@ -11,6 +11,7 @@ export const STATUS = {
   fallback: { text: 'Fallback', cls: 'warn live', sub: 'Assistindo canal reserva' },
   waiting: { text: 'Aguardando', cls: '', sub: 'Todos os canais offline' },
   error: { text: 'Atenção', cls: 'err', sub: 'Precisa da sua ação' },
+  done: { text: 'Concluído', cls: 'ok', sub: 'Drops do jogo concluídos' },
 };
 
 const ICON = {
@@ -137,7 +138,7 @@ export function mountDashboard(root, { actions = ['claimNow', 'focusWindow'], lo
 
   function render() {
     if (!state || !settings) return;
-    const info = STATUS[state.enabled ? state.status : 'off'] || STATUS.off;
+    const info = STATUS[state.enabled || state.status === 'done' ? state.status : 'off'] || STATUS.off;
 
     const channel = state.currentChannel || settings.primaryChannel || '—';
     $('channel').textContent = channel;
@@ -146,7 +147,7 @@ export function mountDashboard(root, { actions = ['claimNow', 'focusWindow'], lo
 
     $('pill').className = `pill ${info.cls}`;
     $('pillText').textContent = info.text;
-    $('statusText').textContent = state.enabled || state.status === 'error' ? state.statusText || '' : '';
+    $('statusText').textContent = state.enabled || ['error', 'done'].includes(state.status) ? state.statusText || '' : '';
     $('busy').hidden = !state.busy;
     $('busyText').textContent = state.busy || '';
 

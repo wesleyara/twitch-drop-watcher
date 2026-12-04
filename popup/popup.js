@@ -20,7 +20,7 @@ mountDashboard($('dashboard'), {
   onChange(state, s) {
     settings = s;
     applyTheme(s.theme);
-    const info = STATUS[state.enabled ? state.status : 'off'] || STATUS.off;
+    const info = STATUS[state.enabled || state.status === 'done' ? state.status : 'off'] || STATUS.off;
     $('toggle').checked = state.enabled;
     $('subtitle').textContent = info.sub;
     $('setup').hidden = Boolean(s.primaryChannel);

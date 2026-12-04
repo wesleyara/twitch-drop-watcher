@@ -102,6 +102,19 @@
     return false;
   }
 
+  /** Maior bloco ao redor da barra que ainda não inclui outro drop (o card deste drop). */
+  function cardOf(bar) {
+    let card = bar;
+    for (let node = bar.parentElement, i = 0; i < 12 && node; i++, node = node.parentElement) {
+      if (node.querySelectorAll(SEL.progress).length > 1) break;
+      card = node;
+    }
+    return card;
+  }
+
+  /** true se o card deste drop tem botão de resgate disponível. */
+  const hasClaimButton = (bar) => claimButtons().some((b) => cardOf(bar).contains(b));
+
   function readProgress() {
     const items = [...document.querySelectorAll(SEL.progress)]
       .filter((bar) => !isUnavailable(bar))
@@ -109,7 +122,10 @@
         const now = Number(bar.getAttribute('aria-valuenow'));
         const max = Number(bar.getAttribute('aria-valuemax') || 100);
         if (!Number.isFinite(now) || !max) return null;
-        return { name: nameNear(bar), ...campaignNear(bar), percent: Math.round((now / max) * 100), totalMin: totalMinutesNear(bar) };
+        const percent = Math.round((now / max) * 100);
+        // em 100% sem botão de resgate = já resgatado; não conta mais como pendente
+        if (percent >= 100 && !hasClaimButton(bar)) return null;
+        return { name: nameNear(bar), ...campaignNear(bar), percent, totalMin: totalMinutesNear(bar) };
       })
       .filter(Boolean);
     return withKeys(items).slice(0, 30);

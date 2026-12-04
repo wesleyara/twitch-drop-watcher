@@ -17,7 +17,7 @@ const STATE_DEFAULT = {
   streamTabId: null,
   currentChannel: null,
   onFallback: false,
-  status: 'off', // off | starting | watching | fallback | waiting | error
+  status: 'off', // off | starting | watching | fallback | waiting | error | done
   statusText: '',
   watchingSince: null,
   offlineStrikes: 0,
@@ -31,6 +31,8 @@ const STATE_DEFAULT = {
   currentGame: null,
   dropsEnabled: false,
   offlineNotified: false,
+  sawGameDrops: false, // já apareceu drop do jogo no inventário nesta sessão
+  doneStrikes: 0, // leituras seguidas sem nenhum drop do jogo pendente
   busy: '',
 };
 
@@ -136,7 +138,7 @@ function channelFromUrl(url) {
 
 async function notify(kind, title, message) {
   const s = await getSettings();
-  const enabled = { claim: s.notifyClaim, switch: s.notifySwitch, offline: s.notifyAllOffline, error: s.notifyErrors, near: s.notifyNearEnd }[kind];
+  const enabled = { claim: s.notifyClaim, done: s.notifyClaim, switch: s.notifySwitch, offline: s.notifyAllOffline, error: s.notifyErrors, near: s.notifyNearEnd }[kind];
   if (!enabled) return;
   chrome.notifications.create(`dw-${kind}-${Date.now()}`, {
     type: 'basic',
@@ -493,7 +495,9 @@ async function runClaim() {
   if (fresh.status === 'error') Object.assign(patch, { status: fresh.onFallback ? 'fallback' : 'watching', statusText: '' });
   await setState(patch);
   await afterProgress(progress, now);
+  const finished = await checkGameDone(progress, refGame);
 
+  if (finished) return;
   if (claimed.length) {
     await notify('claim', claimed.length > 1 ? `${claimed.length} drops resgatados!` : 'Drop resgatado!', claimed.map(dropLabel).join('\n'));
   }
@@ -555,6 +559,36 @@ function enrichProgress(items, prevHistory = {}, now, watchingSince, refGame = '
   const rank = (p) => (p.ready ? 0 : p.otherGame ? 2 : 1);
   out.sort((a, b) => rank(a) - rank(b) || (a.remainingMin ?? Infinity) - (b.remainingMin ?? Infinity) || b.percent - a.percent);
   return { progress: out, progressHistory };
+}
+
+/**
+ * Fecha a stream quando não sobra nenhum drop do jogo no inventário (nem em andamento,
+ * nem pronto para resgatar). Só conta depois de ter visto drops do jogo nesta sessão
+ * (evita desligar logo ao ligar) e exige duas leituras vazias seguidas (evita falha de carregamento).
+ * @returns {Promise<boolean>} true se desligou
+ */
+async function checkGameDone(progress, refGame) {
+  const s = await getSettings();
+  if (!s.stopWhenDone || !refGame) return false;
+  const st = await getState();
+  const pending = progress.filter((p) => (p.gameSlug ? gameMatches(refGame, '', p.gameSlug) : !p.otherGame));
+  if (pending.length) {
+    if (!st.sawGameDrops || st.doneStrikes) await setState({ sawGameDrops: true, doneStrikes: 0 });
+    return false;
+  }
+  if (!st.sawGameDrops) return false;
+  const doneStrikes = (st.doneStrikes || 0) + 1;
+  if (doneStrikes < 2) {
+    await setState({ doneStrikes });
+    // confirma logo, sem esperar o intervalo normal de resgate
+    chrome.alarms.create(ALARM.claimEta, { delayInMinutes: 1 });
+    return false;
+  }
+  await stop();
+  const text = `Todos os drops de ${refGame} foram resgatados. A stream foi fechada.`;
+  await setState({ status: 'done', statusText: text, sawGameDrops: false, doneStrikes: 0 });
+  await notify('done', 'Drops concluídos!', text);
+  return true;
 }
 
 async function afterProgress(progress, now) {

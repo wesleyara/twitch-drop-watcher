@@ -13,6 +13,7 @@ export const DEFAULTS = Object.freeze({
   windowSize: 'small', // 'small' | 'medium' | 'large'
   windowState: 'normal', // 'normal' | 'minimized'
   autoResume: true,
+  stopWhenDone: true, // desliga e fecha a stream quando os drops do jogo acabarem
   autoClickOverlays: true,
   notifyClaim: true,
   notifySwitch: true,
@@ -85,7 +86,7 @@ export function sanitize(raw) {
   if (!WINDOW_SIZES[s.windowSize]) s.windowSize = DEFAULTS.windowSize;
   if (!['normal', 'minimized'].includes(s.windowState)) s.windowState = DEFAULTS.windowState;
   if (!['system', 'dark', 'light'].includes(s.theme)) s.theme = DEFAULTS.theme;
-  for (const k of ['muted', 'autoResume', 'autoClickOverlays', 'notifyClaim', 'notifySwitch', 'notifyAllOffline', 'notifyErrors', 'notifyNearEnd', 'badgeProgress']) {
+  for (const k of ['muted', 'autoResume', 'stopWhenDone', 'autoClickOverlays', 'notifyClaim', 'notifySwitch', 'notifyAllOffline', 'notifyErrors', 'notifyNearEnd', 'badgeProgress']) {
     s[k] = Boolean(s[k]);
   }
   // remove chaves desconhecidas

@@ -11,6 +11,7 @@ const STATUS = {
   fallback: ['Fallback', 'warn live'],
   waiting: ['Aguardando', ''],
   error: ['Atenção', 'err'],
+  done: ['Concluído', 'ok'],
 };
 
 const GRIP = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
@@ -109,7 +110,7 @@ function renderAll() {
 
 function renderStatus(state) {
   const st = state || {};
-  const [text, cls] = STATUS[st.enabled ? st.status : 'off'] || STATUS.off;
+  const [text, cls] = STATUS[st.enabled || st.status === 'done' ? st.status : 'off'] || STATUS.off;
   $('pill').className = `pill ${cls}`;
   $('pillText').textContent = text;
   $('toggle').checked = Boolean(st.enabled);

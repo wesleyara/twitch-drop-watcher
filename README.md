@@ -11,6 +11,7 @@ Extensão do Chrome (Manifest V3, JavaScript puro, sem build) que mantém uma st
 - **Validação do jogo** (opcional): a live só conta se a categoria bater com o jogo do drop. Se o streamer trocar de jogo, isso conta como offline.
 - **Resgate automático:** abre `twitch.tv/drops/inventory` numa aba temporária, clica em todos os botões *Resgate agora/Claim* disponíveis e fecha a aba.
 - **Vários drops ao mesmo tempo:** cada drop é identificado pela campanha + nome, então campanhas simultâneas, do mesmo jogo ou de jogos diferentes, são acompanhadas separadamente. Drops de outro jogo aparecem como "não avança nesta live".
+- **Fecha sozinha quando acabar:** quando não sobra nenhum drop do jogo no inventário, nem em andamento nem para resgatar, a extensão desliga, fecha a stream e avisa. Isso pode ser desativado em Configurações → Player e janela.
 - **Quanto falta:** mostra o progresso de cada drop no popup, com o horário previsto, o percentual no ícone e uma notificação quando faltar pouco. Um resgate extra é agendado para logo depois do horário previsto.
 - **Avisos do player** (conteúdo adulto, "Começar a assistir", pausa) são clicados automaticamente.
 - **Retoma sozinha** ao abrir o Chrome, se estava ligada.
